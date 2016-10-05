@@ -1,5 +1,4 @@
 var Bitstamp = require("bitstamp");
-var util = require('../core/util.js');
 var _ = require('lodash');
 var moment = require('moment');
 var log = require('../core/log');
@@ -13,8 +12,6 @@ var Trader = function(config) {
     this.market = (config.asset + config.currency).toLowerCase();
   }
   this.name = 'Bitstamp';
-  this.balance;
-  this.price;
 
   this.bitstamp = new Bitstamp(this.key, this.secret, this.clientID);
 }
