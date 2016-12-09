@@ -17,19 +17,22 @@
           .grd-row-col-2-6 Asset
           .grd-row-col-4-6 {{ data.watch.asset }}
         h3 Statistics
-        .grd-row(v-if='data.firstCandle')
-          .grd-row-col-2-6 Watching since
-          .grd-row-col-4-6 {{ fmt(data.firstCandle.start) }}
-        .grd-row(v-if='data.lastCandle')
-          .grd-row-col-2-6 Received data until
-          .grd-row-col-4-6 {{ fmt(data.lastCandle.start) }}
-        .grd-row(v-if='data.lastCandle && data.firstCandle')
-          .grd-row-col-2-6 Data spanning
-          .grd-row-col-4-6 {{ humanizeDuration(moment(data.lastCandle.start).diff(moment(data.firstCandle.start))) }}
-      h3.contain Market graph
-      spinner(v-if='candleFetch === "fetching"')
-      template(v-if='candles.length')
-        chart(:data='chartData')
+        spinner(v-if='isLoading')
+        template(v-if='!isLoading')
+          .grd-row(v-if='data.firstCandle')
+            .grd-row-col-2-6 Watching since
+            .grd-row-col-4-6 {{ fmt(data.firstCandle.start) }}
+          .grd-row(v-if='data.lastCandle')
+            .grd-row-col-2-6 Received data until
+            .grd-row-col-4-6 {{ fmt(data.lastCandle.start) }}
+          .grd-row(v-if='data.lastCandle && data.firstCandle')
+            .grd-row-col-2-6 Data spanning
+            .grd-row-col-4-6 {{ humanizeDuration(moment(data.lastCandle.start).diff(moment(data.firstCandle.start))) }}
+      template(v-if='!isLoading')
+        h3.contain Market graph
+        spinner(v-if='candleFetch === "fetching"')
+        template(v-if='candles.length')
+          chart(:data='chartData')
 </template>
 
 <script>
@@ -43,11 +46,7 @@ import chart from '../backtester/result/chartWrapper.vue'
 
 export default {
   created: function() {
-    if(
-      this.data &&
-      this.candleFetch !== 'fetched' &&
-      this.data.firstCandle
-    )
+    if(!this.isLoading)
       this.getCandles();
   },
   components: {
@@ -88,7 +87,17 @@ export default {
         candles: this.candles,
         trades: []
       }
-    }
+    },
+    isLoading: function() {
+      if(!this.data)
+        return true;
+      if(!_.isObject(this.data.firstCandle))
+        return true;
+      if(!_.isObject(this.data.lastCandle))
+        return true;
+
+      return false;
+    },
   },
   watch: {
     'data.lastCandle.start': function() {
