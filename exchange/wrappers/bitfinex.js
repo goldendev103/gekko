@@ -3,8 +3,8 @@ const Bitfinex = require("bitfinex-api-node");
 const _ = require('lodash');
 const moment = require('moment');
 
-const Errors = require('./exchangeErrors');
-const retry = require('./exchangeUtils').retry;
+const Errors = require('../exchangeErrors');
+const retry = require('../exchangeUtils').retry;
 
 const marketData = require('./bitfinex-markets.json');
 
@@ -20,28 +20,14 @@ var Trader = function(config) {
   this.asset = config.asset;
   this.currency = config.currency;
   this.pair = this.asset + this.currency;
-  this.bitfinex = new Bitfinex(this.key, this.secret, { version: 1 }).rest;
+  this.bitfinex = new Bitfinex.RESTv1({apiKey: this.key, apiSecret: this.secret, transform: true});
 }
-
-var retryCritical = {
-  retries: 10,
-  factor: 1.2,
-  minTimeout: 10 * 1000,
-  maxTimeout: 60 * 1000
-};
-
-var retryForever = {
-  forever: true,
-  factor: 1.2,
-  minTimeout: 10 * 1000,
-  maxTimeout: 300 * 1000
-};
 
 const includes = (str, list) => {
   if(!_.isString(str))
     return false;
 
-  return _.some(list, str.includes(item));
+  return _.some(list, item => str.includes(item));
 }
 
 // Probably we need to update these string
@@ -56,26 +42,27 @@ const recoverableErrors = [
   '504',
   '503',
   '500',
-  '502'
+  '502',
+  'Empty response'
 ];
 
-Trader.prototype.processError = function(funcName, error) {
-  if (!error) return undefined;
-
-  const message = error.message || error;
-
-  if (!includes(message, recoverableErrors)) {
-    log.error(`[bitfinex.js] (${funcName}) returned an irrecoverable error: ${error.message}`);
-    return new Errors.AbortError('[bitfinex.js] ' + error.message);
-  }
-
-  log.debug(`[bitfinex.js] (${funcName}) returned an error, retrying: ${error.message}`);
-  return new Errors.RetryError('[bitfinex.js] ' + error.message);
-};
-
 Trader.prototype.handleResponse = function(funcName, callback) {
-  return (error, data, body) => {
-    return callback(this.processError(funcName, error), data);
+  return (error, data) => {
+    if(!error && _.isEmpty(data)) {
+      error = new Error('Empty response');
+    }
+
+    if(error) {
+      const message = error.message || error;
+
+      if(!includes(message, recoverableErrors)) {
+        const error = new Error(message);
+        error.notFatal = true;
+        return callback(error);
+      }
+    }
+
+    return callback(error, data);
   }
 };
 
@@ -94,14 +81,12 @@ Trader.prototype.getPortfolio = function(callback) {
     if(_.isObject(asset) && _.isNumber(+asset.available) && !_.isNaN(+asset.available))
       assetAmount = +asset.available;
     else {
-      log.error(`Bitfinex did not provide ${this.asset} amount, assuming 0`);
       assetAmount = 0;
     }
 
     if(_.isObject(currency) && _.isNumber(+currency.available) && !_.isNaN(+currency.available))
       currencyAmount = +currency.available;
     else {
-      log.error(`Bitfinex did not provide ${this.currency} amount, assuming 0`);
       currencyAmount = 0;
     }
 
@@ -113,22 +98,20 @@ Trader.prototype.getPortfolio = function(callback) {
     callback(undefined, portfolio);
   };
 
-  const handler = cb => this.bitfinex.wallet_balances(this.handleResponse('getPortfolio', cb));
-  retry(retryForever, handler, processResponse);
+  const fetch = cb => this.bitfinex.wallet_balances(this.handleResponse('getPortfolio', cb));
+  retry(null, fetch, processResponse);
 }
 
 Trader.prototype.getTicker = function(callback) {
   const processResponse = (err, data) => {
-    if (err) return callback(err);
+    if (err)
+      return callback(err);
 
-    // whenever we reach this point we have valid
-    // data, the callback is still the same since
-    // we are inside the same javascript scope.
-    callback(undefined, {bid: +data.bid, ask: +data.ask})
+    callback(undefined, {bid: +data.bid, ask: +data.ask});
   };
-  
-  const handler = cb => this.bitfinex.ticker(this.pair, this.handleResponse('getTicker', cb));
-  retry(retryForever, handler, processResponse);
+
+  const fetch = cb => this.bitfinex.ticker(this.pair, this.handleResponse('getTicker', cb));
+  retry(null, fetch, processResponse);
 }
 
 Trader.prototype.getFee = function(callback) {
@@ -153,7 +136,7 @@ Trader.prototype.submit_order = function(type, amount, price, callback) {
     callback(err, data.order_id);
   }
 
-  const handler = cb => this.bitfinex.new_order(this.pair,
+  const fetcher = cb => this.bitfinex.new_order(this.pair,
     amount + '',
     price + '',
     this.name.toLowerCase(),
@@ -162,7 +145,7 @@ Trader.prototype.submit_order = function(type, amount, price, callback) {
     this.handleResponse('submitOrder', cb)
   );
 
-  retry(retryCritical, handler, processResponse);
+  retry(retryCritical, fetcher, processResponse);
 }
 
 Trader.prototype.buy = function(amount, price, callback) {
@@ -184,8 +167,8 @@ Trader.prototype.checkOrder = function(order_id, callback) {
     });
   }
 
-  const handler = cb => this.bitfinex.order_status(order_id, this.handleResponse('checkOrder', cb));
-  retry(retryCritical, handler, processResponse);
+  const fetcher = cb => this.bitfinex.order_status(order_id, this.handleResponse('checkOrder', cb));
+  retry(retryCritical, fetcher, processResponse);
 }
 
 
@@ -200,8 +183,8 @@ Trader.prototype.getOrder = function(order_id, callback) {
     callback(undefined, {price, amount, date});
   };
 
-  const handler = cb => this.bitfinex.order_status(order_id, this.handleResponse('getOrder', cb));
-  retry(retryCritical, handler, processResponse);
+  const fetcher = cb => this.bitfinex.order_status(order_id, this.handleResponse('getOrder', cb));
+  retry(retryCritical, fetcher, processResponse);
 }
 
 
