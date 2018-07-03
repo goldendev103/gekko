@@ -1,11 +1,7 @@
-const _ = require('lodash');
-const moment = require('moment');
 const cache = require('../state/cache');
 const gekkoManager = cache.get('gekkos');
 
-const base = require('./baseConfig');
-
-// starts an import
+// stops a Gekko
 // requires a post body with an id
 module.exports = function *() {
 
